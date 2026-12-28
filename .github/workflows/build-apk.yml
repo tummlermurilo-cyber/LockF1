@@ -16,6 +16,8 @@ jobs:
           echo "Usando ZIP: $ZIP_FILE"
           test -n "$ZIP_FILE"
           unzip -o "$ZIP_FILE" -d src_zip
+          echo "=== ARQUIVOS NO ZIP ==="
+          find src_zip -maxdepth 4
 
       - name: Set up Node 22
         uses: actions/setup-node@v4
@@ -31,24 +33,37 @@ jobs:
       - name: Preparar Android e Compilar APK
         run: |
           GRADLEW=$(find src_zip -name "gradlew" | head -n 1)
-          if [ -z "$GRADLEW" ]; then
+          if [ -n "$GRADLEW" ]; then
+            cd "$(dirname "$GRADLEW")"
+          else
             PKG=$(find src_zip -name "package.json" -not -path "*/node_modules/*" | head -n 1)
-            test -n "$PKG"
-            APP_DIR=$(dirname "$PKG")
-            cd "$APP_DIR"
-            npm install
-            npm run build
+            if [ -n "$PKG" ]; then
+              cd "$(dirname "$PKG")"
+              npm install
+              npm run build || true
+              WEB_DIR="dist"
+              [ -d build ] && [ ! -d dist ] && WEB_DIR="build"
+              [ -d www ] && [ ! -d dist ] && [ ! -d build ] && WEB_DIR="www"
+            else
+              HTML=$(find src_zip -name "index.html" | head -n 1)
+              echo "HTML encontrado: $HTML"
+              test -n "$HTML"
+              WEB_ROOT="$(dirname "$HTML")"
+              mkdir -p /tmp/cap_app/www
+              cp -r "$WEB_ROOT"/* /tmp/cap_app/www/
+              cd /tmp/cap_app
+              npm init -y
+              WEB_DIR="www"
+            fi
             if [ ! -d android ]; then
               npm install @capacitor/core @capacitor/cli @capacitor/android
               if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-                npx cap init LockF1 com.lockf1.app --web-dir dist
+                npx cap init LockF1 com.lockf1.app --web-dir "$WEB_DIR"
               fi
               npx cap add android
             fi
             npx cap sync android
             cd android
-          else
-            cd "$(dirname "$GRADLEW")"
           fi
           chmod +x gradlew
           ./gradlew assembleDebug
@@ -57,4 +72,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: src_zip/**/outputs/apk/debug/*.apk
+          path: |
+            src_zip/**/outputs/apk/debug/*.apk
+            /tmp/cap_app/**/outputs/apk/debug/*.apk
